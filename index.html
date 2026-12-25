@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>南科大校园降雨积水 · 3D 坡面流示意</title>
+<meta name="description" content="南方科技大学校园尺度的三维降雨积水 / 坡面流示意：粗 DEM 地形、OSM 建筑白模、二维浅水求解器驱动的三维水面、可编辑边界注水与示意排水管网。">
+<link rel="stylesheet" href="assets/campus_flood.css">
+<link rel="stylesheet" href="assets/campus_flood_3d.css">
+</head>
+<body class="scene3d">
+
+<canvas id="gl"></canvas>
+
+<div id="labels"></div>
+
+<div id="compass" title="指北针">
+  <div class="ring">
+    <div class="needle" id="needle">
+      <div class="tri"></div>
+      <span class="n">N</span>
+    </div>
+  </div>
+</div>
+
+<div id="hud">
+  <div class="hud-title">
+    <h1>南科大校园 · 3D 降雨积水 / 坡面流示意</h1>
+    <p>2D 浅水方程实时求解 → 水深映射到三维水面 · 点边界段可注水 · 点建筑看示意排水路径</p>
+  </div>
+
+  <div id="sel-info"></div>
+
+  <div class="card panel" id="panel">
+    <button id="panel-toggle" class="mini-btn">收起控制 ▾</button>
+
+    <div class="row">
+      <div class="lbl"><span>降雨强度</span><b id="rain-v">60 mm/h</b></div>
+      <input id="rain" type="range" min="0" max="1000" step="5" value="60" aria-label="降雨强度 mm/h">
+      <div class="chips" id="rain-chips">
+        <button data-v="0">停雨</button>
+        <button data-v="50">50</button>
+        <button data-v="250">250</button>
+        <button data-v="1000">1000</button>
+        <button data-v="4000">4000</button>
+        <button data-v="10000">10000 极端</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="lbl"><span>下渗 / 排水损失</span><b id="loss-v">8 mm/h</b></div>
+      <input id="loss" type="range" min="0" max="200" step="1" value="8" aria-label="下渗与排水损失 mm/h">
+    </div>
+
+    <div class="row btns">
+      <button id="btn-play" class="primary">⏸ 暂停</button>
+      <button id="btn-reset">↺ 重置</button>
+    </div>
+
+    <!-- ---------- boundary inflow ---------- -->
+    <div class="row sec">
+      <div class="sec-title">边界注水（可编辑）</div>
+      <div class="segname" id="bnd-name">未选中（点场景中的边界段）</div>
+      <div class="lbl"><span>注水流量 Q</span><b id="bnd-qv">—</b></div>
+      <input id="bnd-q" type="range" min="0" max="200" step="5" value="40" disabled aria-label="边界注水流量 m³/s">
+      <div class="chips" id="bnd-chips">
+        <button data-v="20">20</button><button data-v="50">50</button>
+        <button data-v="100">100</button><button data-v="200">200</button>
+      </div>
+      <div class="btns" style="margin-top:8px">
+        <button id="bnd-toggle" disabled>未选中</button>
+        <button id="bnd-clear">全部关闭</button>
+      </div>
+      <div class="lbl" style="margin-top:8px"><span>总注水</span><b id="bnd-total">0.0 m³/s（0 段）</b></div>
+    </div>
+
+    <div class="row">
+      <div class="lbl"><span>求解网格</span></div>
+      <div class="seg">
+        <button id="m10" class="on">10 m</button>
+        <button id="m5">5 m 高精度</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="lbl"><span>水深显示放大（仅视觉）</span><b id="exag-v">×1</b></div>
+      <input id="exag" type="range" min="1" max="10" step="1" value="1" aria-label="水深显示放大">
+    </div>
+
+    <div class="row toggles">
+      <label><input type="checkbox" id="chk-pipes" checked> 示意排水管网</label>
+      <label><input type="checkbox" id="chk-trees" checked> 植被</label>
+    </div>
+
+    <div class="row">
+      <dl class="readout">
+        <dt>模拟时间</dt><dd><b id="r-time">00:00</b></dd>
+        <dt>最大积水</dt><dd><b id="r-max">0.000 m</b></dd>
+        <dt>湿格占比</dt><dd id="r-wet">0 %</dd>
+        <dt>时间步 dt</dt><dd id="r-dt">—</dd>
+        <dt>网格</dt><dd id="r-grid">—</dd>
+        <dt>帧率</dt><dd id="r-fps">—</dd>
+        <dt>边界注入</dt><dd id="r-srcv">0 m³</dd>
+        <dt>存留/出流/下渗</dt><dd id="r-bud">0 / 0 / 0 m³</dd>
+        <dt>闭合误差</dt><dd><b id="r-closure">0 m³</b></dd>
+      </dl>
+      <div class="diag" id="r-diag"></div>
+    </div>
+
+    <div class="row btns">
+      <button id="btn-view">⟲ 重置视角</button>
+      <a class="btnlink" href="campus_flood_2d.html">2D 平面图</a>
+    </div>
+
+    <div class="legend">
+      <div>积水深度 h</div>
+      <div class="bar"></div>
+      <div class="ticks" id="legend-ticks">
+        <span>0</span><span>2 cm</span><span>10 cm</span><span>30 cm</span><span>≥ 1 m</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="hint">
+    拖动 = 旋转 · 滚轮 / 双指 = 缩放 · 右键(或 Shift)拖动 / 双指拖动 = 平移 ·
+    <kbd>W</kbd><kbd>S</kbd> 前后 · <kbd>A</kbd><kbd>D</kbd> 左右 · <kbd>Q</kbd><kbd>E</kbd> 转向 ·
+    <kbd>空格</kbd> 暂停 · 单击边界段 = 注水 · 单击建筑 = 看排水路径 · 双击重置视角
+  </div>
+</div>
+
+<div id="note" class="card notes collapsed">
+  <button id="note-toggle">说明与数据来源 ▾</button>
+  <div class="note-body">
+    <ul>
+      <li><b>简化示意，不是真实内涝预报。</b>二维浅水方程（动量 + 连续 + 降雨源项 + 边界注水源项 +
+          Manning 底摩擦 + 干湿判据）在浏览器里实时求解。</li>
+      <li><b>地形：</b>Copernicus GLO-30（30 m 数字表面模型）双线性重采样到 UTM 50N 5 m 主栅格，
+          10 m 求解/渲染网格。属<b>粗 DEM 插值，非测绘级</b>；东侧空洞用 AWS Terrain Tiles 补齐。</li>
+      <li><b>建筑 / 道路 / 水体 / 植被：</b>复用开源项目
+          <code>sunjinghang2008/sustech-campus</code> 的 <code>campus-data.json</code>
+          （© OpenStreetMap contributors, ODbL 1.0）——取 <code>buildings[].points/height/facade</code>、
+          <code>roads[].points/type</code>、<code>waters[].points</code>、<code>extent</code>；
+          校园内 110 栋按 <code>facade</code> 类型给简化立面配色 + 层间窗带，不逐栋精模。
+          树由校园绿地程序化布置（上游项目同样是程序化散布），非实测树木位置。</li>
+      <li><b>排水管网：</b>在每栋建筑轮廓外侧 ~4 m 生成一圈细线并就近连接相邻建筑，
+          <b>纯视觉示意，非实测管网</b>，不参与任何物理计算；“下渗/排水损失”滑块逻辑未变。</li>
+      <li><b>边界注水：</b>沿计算域四边生成 16 段可点选边段，选中后可设流量 Q（0–200 m³/s 额定，与开/关）；
+          注水只加到该段<b>非建筑</b>的边界格，按体积源项 h += Q·dt/A 加入（每步限幅 0.25 m），
+          与降雨源项并存，可单独只开边界注水。降雨滑块范围 0–1000 mm/h（另有 2000/4000/8000 极端演示档），
+          下渗 0–200 mm/h；想把地面灌满就设 下渗 = 0。</li>
+      <li><b>水怎么映射：</b>求解器给出每格水深 h，渲染时把 h 平均到渲染网格，
+          水面高程 = 地形高程 + h（×“水深显示放大”系数，仅视觉）+ 6 cm 视觉抬升；颜色由 h 决定，
+          色标（含图例刻度）会随当前最大水深自动伸缩，方便看几米深的积水。</li>
+      <li><b>边界条件：</b>计算域四周为开边界，<b>只出不进</b>；校园围墙、路缘石、雨水管网未细分。</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+window.__err = [];
+window.addEventListener('error', function (e) {
+  window.__err.push((e.message || 'error') + ' @' + (e.filename || '') + ':' + (e.lineno || 0));
+  var d = document.getElementById('r-diag');
+  if (d) d.textContent = 'ERROR: ' + window.__err.join(' | ');
+});
+</script>
+<script src="assets/three.min.js"></script>
+<script src="assets/campus_data.js"></script>
+<script src="assets/campus_flood_data.js"></script>
+<script src="assets/campus_flood_solver.js"></script>
+<script src="assets/campus_scene3d.js"></script>
+<script src="assets/campus_flood_3d.js"></script>
+<script>
+  (function () {
+    var n = document.getElementById('note'), b = document.getElementById('note-toggle');
+    b.addEventListener('click', function () {
+      var c = n.classList.toggle('collapsed');
+      b.textContent = c ? '说明与数据来源 ▾' : '说明与数据来源 ▴';
+    });
+  })();
+</script>
+</body>
+</html>

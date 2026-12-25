@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>南科大校园降雨积水 / 坡面流示意（2D 平面图）</title>
+<meta name="description" content="南方科技大学校园尺度的二维浅水 / 坡面流降雨积水简化演示：粗 DEM 插值地形、OSM 建筑封闭边界、开边界出流。">
+<link rel="stylesheet" href="assets/campus_flood.css">
+</head>
+<body>
+<div class="wrap">
+
+  <header class="top">
+    <h1>南科大校园 · 降雨积水 / 坡面流示意</h1>
+    <span class="sub">2D 浅水方程 · 显式有限体积 · 浏览器实时求解</span>
+    <span class="sub"><a style="color:#4aa8e0" href="index.html">切换到 3D 场景 →</a></span>
+  </header>
+
+  <div class="layout">
+
+    <!-- ============ map ============ -->
+    <div class="card mapcard">
+      <div class="canvas-holder">
+        <canvas id="flood" width="652" height="752"></canvas>
+      </div>
+      <div class="legend">
+        <div>积水深度 h</div>
+        <div class="bar"></div>
+        <div class="ticks">
+          <span>0</span><span>浅</span><span>中</span><span>深</span><span>最深</span>
+        </div>
+        <div style="margin-top:4px">色标随当前最大水深自动伸缩（0 → 当前最大值的对数压缩）</div>
+      </div>
+    </div>
+
+    <!-- ============ controls ============ -->
+    <div class="card panel">
+      <h2>控制</h2>
+
+      <div class="row">
+        <div class="lbl"><span>降雨强度</span><b id="rain-v">60 mm/h</b></div>
+        <input id="rain" type="range" min="0" max="1000" step="5" value="60"
+               aria-label="降雨强度 mm/h">
+      </div>
+
+      <div class="row">
+        <div class="lbl"><span>下渗 / 排水损失</span><b id="loss-v">8 mm/h</b></div>
+        <input id="loss" type="range" min="0" max="200" step="1" value="8"
+               aria-label="下渗与排水损失 mm/h">
+      </div>
+
+      <div class="row btns">
+        <button id="btn-play" class="primary">⏸ 暂停</button>
+        <button id="btn-reset">↺ 重置</button>
+      </div>
+
+      <div class="row">
+        <div class="lbl"><span>物理网格（计算分辨率）</span></div>
+        <div class="seg">
+          <button id="m10" class="on">10 m</button>
+          <button id="m5">5 m 高精度</button>
+        </div>
+      </div>
+
+      <div class="row">
+        <dl class="readout">
+          <dt>模拟时间</dt><dd><b id="r-time">00:00</b></dd>
+          <dt>最大积水</dt><dd><b id="r-max">0.000 m</b></dd>
+          <dt>湿格占比</dt><dd id="r-wet">0 %</dd>
+          <dt>最大流速</dt><dd id="r-speed">0.00 m/s</dd>
+          <dt>物理网格</dt><dd id="r-grid">—</dd>
+          <dt>时间步 dt</dt><dd id="r-dt">—</dd>
+          <dt>子步 / 帧</dt><dd id="r-sub">0 步 / 帧</dd>
+          <dt>帧率</dt><dd id="r-fps">—</dd>
+        </dl>
+        <div class="diag" id="r-diag"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ notes ============ -->
+  <div class="card notes">
+    <h2>这是什么</h2>
+    <ul>
+      <li><b>简化示意，不是真实内涝预报。</b>这是把二维浅水方程（动量 + 连续 + 降雨源项 + Manning 底摩擦 + 干湿判据）
+          直接在浏览器里跑出来的校园尺度降雨汇流示意，用于教学与演示。</li>
+      <li><b>地形：</b>Copernicus GLO-30（30 m 数字表面模型）双线性重采样到 5 m / 10 m 计算网格。
+          GLO-30 本身是 30 m 级产品，因此页面显示的地形属于<b>粗 DEM 插值，非测绘级</b>，
+          不能用于实际的竖向设计或排水校核。东侧个别数据空洞已用 AWS Terrain Tiles 补齐。</li>
+      <li><b>建筑：</b>OpenStreetMap 建筑轮廓（ODbL）栅格化，命中格设为<b>闭边界</b>
+          （无质量通量 + 墙面静水压 ½gh²），因此建筑不可穿透、水会沿着建筑外墙堆积。
+          简化之处：不模拟屋面汇流（雨不落在建筑格上），不区分建筑高度。</li>
+      <li><b>边界：</b>计算域四周为<b>开边界</b>（零梯度透射 ghost 格，只出不进），水可以从边界流出；
+          校园围墙、道路缘石、雨水管网都没有细分，全部当作连续地面。</li>
+      <li><b>物理假设：</b>忽略蒸发、忽略管网排水、忽略建筑与人行道的局部阻水；
+          “下渗 / 排水损失”用一个均匀的等效扣除率表示（0 mm/h 即完全下不透水地表）。</li>
+      <li><b>数值：</b>Rusanov 数值通量 + Audusse 静压重构（保 lake-at-rest、干湿自适应）、
+          CFL 自适应子步、正性限制（单步出流量不超过单元持水量）、流速限幅 8 m/s、
+          NaN 单元自动清零（页面右下角有计数）。</li>
+      <li><b>可视化：</b>把计算网格上的水深 h 双线性插值到 2.5 m 视觉网格再着色，
+          只做平滑显示，<b>不改变物理守恒</b>。不做流速箭头。</li>
+    </ul>
+  </div>
+
+  <div class="foot">
+    独立演示页 · 纯静态（file:// 与 http:// 均可直接打开，无外部依赖）·
+    地形 © Copernicus DEM GLO-30 / 城市建筑 © OpenStreetMap contributors (ODbL)
+  </div>
+</div>
+
+<script src="assets/campus_data.js"></script>
+<script src="assets/campus_flood_data.js"></script>
+<script src="assets/campus_flood_solver.js"></script>
+<script src="assets/campus_flood_page.js"></script>
+</body>
+</html>
